@@ -64,11 +64,37 @@ export interface IngestionResult {
   deviceId: string;
   slug: string;
   name: string;
-  mode: "GEMINI_2_5_FLASH" | "DETERMINISTIC_FALLBACK";
+  mode: string;
+  fallbackReason?: string;
   matchedSoc: string;
   matchedSensor: string;
   warnings: string[];
   scores: ReturnType<typeof calculateSpecScores>;
+  draftItem: {
+    id: string;
+    slug: string;
+    name: string;
+    brand: string;
+    os: string;
+    displaySizeInches: number;
+    displayType: string;
+    refreshRateHz: number;
+    socName: string;
+    sensorName: string;
+    mainCameraMp: number;
+    mainCameraOis: boolean;
+    telephotoCameraMp: number;
+    batteryMah: number;
+    chargingWatt: number;
+    ipRating: string;
+    priceInr: number;
+    scoreOverall: number;
+    warnings: string[];
+    mode: string;
+    extracted: ExtractedPhonePayload;
+    socId: string;
+    sensorId: string | null;
+  };
 }
 
 function slugify(text: string): string {
@@ -241,8 +267,10 @@ function fallbackDeterministicParse(rawText: string): ExtractedPhonePayload {
   };
 }
 
-async function extractWithGemini(rawText: string): Promise<ExtractedPhonePayload> {
-  const apiKey = process.env.GEMINI_API_KEY;
+async function extractWithGemini(
+  rawText: string
+): Promise<{ payload: ExtractedPhonePayload; modelUsed: string }> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey || apiKey === "your_gemini_api_key_here") {
     throw new Error("NO_API_KEY");
   }
@@ -316,31 +344,54 @@ IMPORTANT RULES:
 RAW INPUT TEXT:
 ${rawText}`;
 
-  const response = await ai.models.generateContent({
-    model: "gemini-2.5-flash",
-    contents: prompt,
-    config: {
-      responseMimeType: "application/json",
-      temperature: 0.1,
-    },
-  });
+  const candidateModels = [
+    process.env.GEMINI_MODEL?.trim(),
+    "gemini-2.5-flash",
+    "gemini-2.0-flash",
+  ].filter((m): m is string => Boolean(m));
 
-  const text = response.text;
-  if (!text) throw new Error("Empty response from Gemini");
-  return JSON.parse(text) as ExtractedPhonePayload;
+  let lastErr: any = null;
+  for (const model of candidateModels) {
+    try {
+      const response = await ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: "application/json",
+          temperature: 0.1,
+        },
+      });
+
+      const text = response.text?.trim();
+      if (!text) throw new Error(`Empty response from ${model}`);
+      const cleaned = text.replace(/^```json\s*/i, "").replace(/```\s*$/, "");
+      return {
+        payload: JSON.parse(cleaned) as ExtractedPhonePayload,
+        modelUsed: model.toUpperCase().replace(/[^A-Z0-9]+/g, "_"),
+      };
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  throw lastErr || new Error("Gemini extraction failed");
 }
 
 export async function ingestRawDeviceSpec(
   rawText: string
 ): Promise<IngestionResult> {
   let extracted: ExtractedPhonePayload;
-  let mode: "GEMINI_2_5_FLASH" | "DETERMINISTIC_FALLBACK" = "GEMINI_2_5_FLASH";
+  let mode = "GEMINI_2_5_FLASH";
+  let fallbackReason: string | undefined;
 
   try {
-    extracted = await extractWithGemini(rawText);
-  } catch {
+    const res = await extractWithGemini(rawText);
+    extracted = res.payload;
+    mode = res.modelUsed;
+  } catch (err: any) {
     extracted = fallbackDeterministicParse(rawText);
     mode = "DETERMINISTIC_FALLBACK";
+    fallbackReason = err?.message || "Gemini request failed";
   }
 
   const allSocs = await prisma.socMaster.findMany();
@@ -535,9 +586,35 @@ export async function ingestRawDeviceSpec(
     slug: created.slug,
     name: created.name,
     mode,
+    fallbackReason,
     matchedSoc: matchedSoc.name,
     matchedSensor: matchedSensor?.name ?? "Standard / Unspecified",
     warnings,
     scores,
+    draftItem: {
+      id: created.id,
+      slug: created.slug,
+      name: created.name,
+      brand: created.brand,
+      os: created.os,
+      displaySizeInches: created.displaySizeInches,
+      displayType: created.displayType,
+      refreshRateHz: created.refreshRateHz,
+      socName: matchedSoc.name,
+      sensorName: matchedSensor?.name ?? "Standard",
+      mainCameraMp: created.mainCameraMp,
+      mainCameraOis: created.mainCameraOis,
+      telephotoCameraMp: created.telephotoCameraMp,
+      batteryMah: created.batteryMah,
+      chargingWatt: created.chargingWatt,
+      ipRating: created.ipRating,
+      priceInr: extracted.basePriceInr,
+      scoreOverall: scores.scoreOverall,
+      warnings,
+      mode,
+      extracted,
+      socId: matchedSoc.id,
+      sensorId: matchedSensor?.id ?? null,
+    },
   };
 }

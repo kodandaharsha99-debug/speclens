@@ -36,6 +36,9 @@ export interface DraftDeviceItem {
   scoreOverall: number;
   warnings: string[];
   mode: string;
+  extracted?: any;
+  socId?: string;
+  sensorId?: string | null;
 }
 
 const SAMPLE_PRESS_RELEASES = [
@@ -70,10 +73,12 @@ export function IngestStagingClient({
   hasGeminiKey: boolean;
 }) {
   const router = useRouter();
+  const [drafts, setDrafts] = useState<DraftDeviceItem[]>(initialDrafts);
   const [rawText, setRawText] = useState(SAMPLE_PRESS_RELEASES[0].text);
   const [isExtracting, setIsExtracting] = useState(false);
   const [extractError, setExtractError] = useState<string | null>(null);
   const [lastResult, setLastResult] = useState<any>(null);
+  const [publishedMessage, setPublishedMessage] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const [edits, setEdits] = useState<
@@ -100,6 +105,7 @@ export function IngestStagingClient({
     setIsExtracting(true);
     setExtractError(null);
     setLastResult(null);
+    setPublishedMessage(null);
 
     try {
       const res = await fetch("/api/ingest", {
@@ -112,7 +118,19 @@ export function IngestStagingClient({
         throw new Error(data.error || "Extraction failed");
       }
       setLastResult(data.result);
-      router.refresh();
+      if (data.result?.draftItem) {
+        const item: DraftDeviceItem = data.result.draftItem;
+        setDrafts((prev) => [item, ...prev.filter((p) => p.id !== item.id)]);
+        setEdits((prev) => ({
+          ...prev,
+          [item.id]: {
+            name: item.name,
+            priceInr: item.priceInr,
+            batteryMah: item.batteryMah,
+            chargingWatt: item.chargingWatt,
+          },
+        }));
+      }
     } catch (err: any) {
       setExtractError(err.message);
     } finally {
@@ -122,10 +140,12 @@ export function IngestStagingClient({
 
   const handleDecision = async (id: string, action: "APPROVE" | "REJECT") => {
     setBusyId(id);
+    setPublishedMessage(null);
     try {
+      const targetDraft = drafts.find((d) => d.id === id);
       const payload =
         action === "APPROVE"
-          ? { action: "APPROVE", ...(edits[id] || {}) }
+          ? { action: "APPROVE", ...(edits[id] || {}), draftFallback: targetDraft }
           : { action: "REJECT" };
 
       const res = await fetch(`/api/devices/${id}/approve`, {
@@ -133,8 +153,17 @@ export function IngestStagingClient({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      const data = await res.json();
       if (res.ok) {
+        setDrafts((prev) => prev.filter((d) => d.id !== id));
+        if (action === "APPROVE") {
+          setPublishedMessage(
+            `Published "${data.device?.name || targetDraft?.name}" to the live catalog.`
+          );
+        }
         router.refresh();
+      } else {
+        setExtractError(data.error || "Failed to update draft");
       }
     } finally {
       setBusyId(null);
@@ -158,7 +187,7 @@ export function IngestStagingClient({
             >
               {hasGeminiKey
                 ? "Gemini 2.5 Flash Active"
-                : "Fallback Parser Active (Add GEMINI_API_KEY in .env for live LLM)"}
+                : "Fallback Parser Active (Add GEMINI_API_KEY for live LLM)"}
             </span>
           </div>
           <h1 className="mt-2 text-2xl font-extrabold text-slate-900 sm:text-3xl">
@@ -238,7 +267,12 @@ export function IngestStagingClient({
                 <p className="mt-1 text-emerald-800">
                   • Engine: <span className="font-semibold">{lastResult.mode}</span>
                 </p>
-                <p className="text-emerald-800">
+                {lastResult.fallbackReason && (
+                  <p className="mt-1 break-words text-amber-900">
+                    • Fallback Reason: <span className="font-semibold">{lastResult.fallbackReason}</span>
+                  </p>
+                )}
+                <p className="mt-1 text-emerald-800">
                   • Canonical SoC: <span className="font-semibold">{lastResult.matchedSoc}</span>
                 </p>
                 <p className="text-emerald-800">
@@ -254,7 +288,7 @@ export function IngestStagingClient({
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <div className="flex items-center gap-2 font-bold text-slate-900">
                 <ShieldCheck className="h-5 w-5 text-orange-600" />
-                <span>2. Staging Review Queue ({initialDrafts.length} Pending)</span>
+                <span>2. Staging Review Queue ({drafts.length} Pending)</span>
               </div>
               <Link
                 href="/"
@@ -265,7 +299,13 @@ export function IngestStagingClient({
               </Link>
             </div>
 
-            {initialDrafts.length === 0 ? (
+            {publishedMessage && (
+              <div className="mt-4 rounded-xl border border-emerald-300 bg-emerald-50 p-3 text-xs font-semibold text-emerald-900">
+                {publishedMessage}
+              </div>
+            )}
+
+            {drafts.length === 0 ? (
               <div className="py-14 text-center">
                 <p className="text-sm font-semibold text-slate-700">
                   No unreviewed DRAFT devices in the staging queue.
@@ -276,7 +316,7 @@ export function IngestStagingClient({
               </div>
             ) : (
               <div className="mt-4 space-y-5">
-                {initialDrafts.map((draft) => {
+                {drafts.map((draft) => {
                   const currentEdit = edits[draft.id] || {
                     name: draft.name,
                     priceInr: draft.priceInr,
