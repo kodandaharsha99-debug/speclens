@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "DATABASE_URL=file:./prisma/template.db npx prisma db push --accept-data-loss && DATABASE_URL=file:./prisma/template.db npx prisma db seed && node -e \"const fs=require('fs');const b64=fs.readFileSync('prisma/template.db').toString('base64');fs.writeFileSync('src/lib/template-db-b64.ts','export const TEMPLATE_DB_B64 = \\\"'+b64+'\\\";\\n');\" && DATABASE_URL=file:./prisma/template.db next build",
+    "build": "DATABASE_URL=\"file:$PWD/prisma/template.db\" npx prisma db push --accept-data-loss && DATABASE_URL=\"file:$PWD/prisma/template.db\" npx prisma db seed && node -e \"const fs=require('fs');const p=fs.existsSync('prisma/template.db')?'prisma/template.db':'prisma/prisma/template.db';const b64=fs.readFileSync(p).toString('base64');fs.writeFileSync('src/lib/template-db-b64.ts','export const TEMPLATE_DB_B64 = \\\"'+b64+'\\\";\\n');\" && DATABASE_URL=\"file:$PWD/prisma/template.db\" next build",
     "start": "next start",
     "lint": "eslint",
     "evals": "tsx evals/run_evals.ts",
