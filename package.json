@@ -4,10 +4,11 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "DATABASE_URL=file:./prisma/template.db npx prisma db push && DATABASE_URL=file:./prisma/template.db npx prisma db seed && next build",
     "start": "next start",
     "lint": "eslint",
-    "evals": "tsx evals/run_evals.ts"
+    "evals": "tsx evals/run_evals.ts",
+    "postinstall": "prisma generate"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
