@@ -1,23 +1,15 @@
 import fs from "fs";
-import path from "path";
 import { PrismaClient } from "@prisma/client";
+import { TEMPLATE_DB_B64 } from "./template-db-b64";
 
 let runtimeDbUrl: string | undefined = undefined;
 
-if (process.env.VERCEL) {
+if (process.env.VERCEL && TEMPLATE_DB_B64) {
   const targetPath = "/tmp/speclens.db";
-  const candidates = [
-    path.join(process.cwd(), "prisma", "template.db"),
-    path.resolve("prisma", "template.db"),
-  ];
-  const templatePath = candidates.find((p) => fs.existsSync(p));
-
-  if (!fs.existsSync(targetPath) && templatePath) {
-    fs.copyFileSync(templatePath, targetPath);
+  if (!fs.existsSync(targetPath)) {
+    fs.writeFileSync(targetPath, Buffer.from(TEMPLATE_DB_B64, "base64"));
   }
-  if (fs.existsSync(targetPath)) {
-    runtimeDbUrl = `file:${targetPath}`;
-  }
+  runtimeDbUrl = `file:${targetPath}`;
 }
 
 const globalForPrisma = globalThis as unknown as {
