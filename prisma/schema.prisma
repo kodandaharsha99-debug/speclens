@@ -1,0 +1,173 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model SocMaster {
+  id              String   @id @default(cuid())
+  slug            String   @unique
+  name            String   @unique
+  brand           String
+  processNm       Int
+  cpuArchitecture String
+  gpu             String
+  antutuScore     Int
+  geekbenchSingle Int
+  geekbenchMulti  Int
+  tier            String
+  devices         Device[]
+}
+
+model CameraSensorMaster {
+  id           String   @id @default(cuid())
+  slug         String   @unique
+  name         String   @unique
+  brand        String
+  sizeInches   Float
+  pixelSizeUm  Float
+  resolutionMp Int
+  devices      Device[] @relation("MainSensor")
+}
+
+model Device {
+  id                   String   @id @default(cuid())
+  slug                 String   @unique
+  name                 String
+  brand                String
+  category             String   @default("SMARTPHONE")
+  status               String   @default("PUBLISHED")
+  launchDate           String
+  os                   String
+  osUpdateYears        Int      @default(3)
+  securityUpdateYears  Int      @default(4)
+
+  displaySizeInches    Float
+  displayResolution    String
+  displayPpi           Int      @default(450)
+  displayType          String
+  refreshRateHz        Int
+  isLtpo               Boolean  @default(false)
+  peakBrightnessNits   Int
+  hdrSupport           String   @default("HDR10+")
+  screenProtection     String   @default("Corning Gorilla Glass Victus 2")
+
+  socId                String
+  soc                  SocMaster @relation(fields: [socId], references: [id])
+  ramType              String   @default("LPDDR5X")
+  storageType          String   @default("UFS 4.0")
+  expandableStorage    Boolean  @default(false)
+
+  mainCameraMp         Int
+  mainCameraAperture   String   @default("f/1.8")
+  mainCameraOis        Boolean  @default(true)
+  mainSensorId         String?
+  mainSensor           CameraSensorMaster? @relation("MainSensor", fields: [mainSensorId], references: [id])
+  ultrawideCameraMp    Int      @default(0)
+  telephotoCameraMp    Int      @default(0)
+  telephotoZoomOptical Float    @default(0)
+  macroOrDepthMp       Int      @default(0)
+  rearVideoMax         String   @default("4K @ 60fps")
+
+  frontCameraMp        Int      @default(16)
+  frontCameraAutofocus Boolean  @default(false)
+  frontVideoMax        String   @default("4K @ 30fps")
+
+  batteryMah           Int
+  batteryChemistry     String   @default("Li-Po")
+  chargingWatt         Int
+  wirelessChargingWatt Int      @default(0)
+  reverseChargingWatt  Int      @default(0)
+  chargerInBox         Boolean  @default(true)
+
+  has5g                Boolean  @default(true)
+  wifiVersion          String   @default("Wi-Fi 7")
+  bluetoothVersion     String   @default("5.4")
+  hasNfc               Boolean  @default(true)
+  hasIrBlaster         Boolean  @default(false)
+  stereoSpeakers       Boolean  @default(true)
+  headphoneJack        Boolean  @default(false)
+  ipRating             String   @default("IP65")
+  weightGrams          Int      @default(195)
+  thicknessMm          Float    @default(8.2)
+  frameMaterial        String   @default("Aluminum")
+  backMaterial         String   @default("Glass")
+  fingerprintType      String   @default("In-display Optical")
+
+  scoreOverall         Int      @default(0)
+  scoreDisplay         Int      @default(0)
+  scorePerformance     Int      @default(0)
+  scoreCamera          Int      @default(0)
+  scoreBattery         Int      @default(0)
+  scoreValue           Int      @default(0)
+
+  imageUrl             String   @default("/devices/placeholder.png")
+  rawIngestionSource   String?
+  variants             DeviceVariant[]
+  labBenchmark         LabBenchmark?
+  editorialReview      EditorialReview?
+
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+model DeviceVariant {
+  id           String          @id @default(cuid())
+  deviceId     String
+  device       Device          @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  ramGb        Int
+  storageGb    Int
+  skuLabel     String
+  offers       MerchantOffer[]
+  priceHistory PriceHistory[]
+
+  @@unique([deviceId, ramGb, storageGb])
+}
+
+model MerchantOffer {
+  id            String        @id @default(cuid())
+  variantId     String
+  variant       DeviceVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  merchantName  String
+  priceInr      Int
+  mrpInr        Int
+  bankOfferText String?
+  inStock       Boolean       @default(true)
+  affiliateUrl  String
+  lastCheckedAt DateTime      @default(now())
+}
+
+model PriceHistory {
+  id           String        @id @default(cuid())
+  variantId    String
+  variant      DeviceVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  merchantName String
+  priceInr     Int
+  recordedAt   DateTime      @default(now())
+}
+
+model LabBenchmark {
+  id                         String @id @default(cuid())
+  deviceId                   String @unique
+  device                     Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  measuredPeakNits           Int
+  gaming30MinBatteryDrainPct Int
+  chargeTime20To100Min       Int
+  maxThermalCelsius          Float
+  notes                      String
+}
+
+model EditorialReview {
+  id              String @id @default(cuid())
+  deviceId        String @unique
+  device          Device @relation(fields: [deviceId], references: [id], onDelete: Cascade)
+  headline        String
+  prosJson        String
+  consJson        String
+  verdict         String
+  userRatingAvg   Float  @default(4.3)
+  userRatingCount Int    @default(120)
+}
