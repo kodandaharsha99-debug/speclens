@@ -2,6 +2,8 @@ import fs from "fs";
 import path from "path";
 import { PrismaClient } from "@prisma/client";
 
+let runtimeDbUrl: string | undefined = undefined;
+
 if (process.env.VERCEL) {
   const targetPath = "/tmp/speclens.db";
   const candidates = [
@@ -14,7 +16,7 @@ if (process.env.VERCEL) {
     fs.copyFileSync(templatePath, targetPath);
   }
   if (fs.existsSync(targetPath)) {
-    process.env.DATABASE_URL = `file:${targetPath}`;
+    runtimeDbUrl = `file:${targetPath}`;
   }
 }
 
@@ -25,6 +27,7 @@ const globalForPrisma = globalThis as unknown as {
 export const prisma =
   globalForPrisma.prisma ??
   new PrismaClient({
+    ...(runtimeDbUrl ? { datasources: { db: { url: runtimeDbUrl } } } : {}),
     log: ["error"],
   });
 
