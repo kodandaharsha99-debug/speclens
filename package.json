@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "DATABASE_URL=file:./prisma/template.db npx prisma db push && DATABASE_URL=file:./prisma/template.db npx prisma db seed && next build",
+    "build": "DATABASE_URL=file:./prisma/template.db npx prisma db push --accept-data-loss && DATABASE_URL=file:./prisma/template.db npx prisma db seed && DATABASE_URL=file:./prisma/template.db next build",
     "start": "next start",
     "lint": "eslint",
     "evals": "tsx evals/run_evals.ts",
